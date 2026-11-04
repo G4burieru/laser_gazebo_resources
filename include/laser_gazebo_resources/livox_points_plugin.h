@@ -130,6 +130,7 @@ namespace gazebo
     std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
     rclcpp::Publisher<sensor_msgs::msg::PointCloud>::SharedPtr publisher_point_cloud_;
     rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr publisher_point_cloud2_;
+    rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr publisher_no_return_;  // <topic>_with_no_return
     rclcpp::Publisher<laser_gazebo_resources::msg::CustomMsg>::SharedPtr publisher_custom_msg_;
     rclcpp::Publisher<tf2_msgs::msg::TFMessage>::SharedPtr publisher_tf_;
     rclcpp::TimerBase::SharedPtr timer_tf_;
@@ -187,10 +188,12 @@ namespace gazebo
     int publishPointCloudType;
 
     std::vector<AviaRotateInfo> aviaInfos;
-    int currStartIndex;
+    int currStartIndex{0};  // was uninitialized: a negative garbage value indexed aviaInfos out of bounds (segfault)
     int maxPointSize;
     int samplesStep;
     int downSample;
+    bool no_return_points_{false};  // also publish <topic>_with_no_return with the rays without a return at max_range_
+                                    // (sdf no_return_points), as the patched livox_ros_driver2; <topic> keeps only returns
     double max_range_;
     double min_range_;
   };

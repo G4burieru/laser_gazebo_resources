@@ -343,6 +343,7 @@ namespace gazebo
 
     samplesStep = _sdf->Get<int>("samples");
     downSample = _sdf->Get<int>("downsample");
+    no_return_points_ = _sdf->HasElement("no_return_points") && _sdf->Get<bool>("no_return_points");
     if (downSample < 1)
     {
       downSample = 1;
@@ -382,6 +383,10 @@ namespace gazebo
     case SENSOR_MSG_POINT_CLOUD2_POINTXYZ:
     case SENSOR_MSG_POINT_CLOUD2_LIVOXPOINTXYZRTLT:
       publisher_point_cloud2_ = ros_node_->create_publisher<sensor_msgs::msg::PointCloud2>(topic_lidar_name_, 5);
+      // shortcut: the no-return topic only for the XYZRTLT cloud (the one the simulation uses); the other types still
+      // mix the no-return points into <topic>
+      if (no_return_points_ && publishPointCloudType == SENSOR_MSG_POINT_CLOUD2_LIVOXPOINTXYZRTLT)
+        publisher_no_return_ = ros_node_->create_publisher<sensor_msgs::msg::PointCloud2>(topic_lidar_name_ + "_with_no_return", 5);
       break;
     case laser_gazebo_resources_CUSTOM_MSG:
       publisher_custom_msg_ = ros_node_->create_publisher<laser_gazebo_resources::msg::CustomMsg>(topic_lidar_name_, 5);
@@ -671,9 +676,11 @@ namespace gazebo
       {
         auto range = ray_shape_->GetRange(pair.first);
         auto intensity = ray_shape_->GetRetro(pair.first);
-        if ((range >= max_range_) || (range <= min_range_))
+        if (range <= min_range_) continue;
+        if (range >= max_range_)
         {
-          continue;
+          if (!no_return_points_) continue;
+          range = max_range_;  // no return: a point at the maximum range along the ray (free space up to it)
         }
 
         auto rotate_info = pair.second;
@@ -720,9 +727,11 @@ namespace gazebo
       {
         auto range = ray_shape_->GetRange(pair.first);
 
-        if ((range >= max_range_) || (range <= min_range_))
+        if (range <= min_range_) continue;
+        if (range >= max_range_)
         {
-          continue;
+          if (!no_return_points_) continue;
+          range = max_range_;  // no return: a point at the maximum range along the ray (free space up to it)
         }
 
         auto rotate_info = pair.second;
@@ -757,7 +766,7 @@ namespace gazebo
 
     sensor_msgs::msg::PointCloud2 scan_point;
 
-    pcl::PointCloud<pcl::LivoxPointXyzrtlt> pc;
+    pcl::PointCloud<pcl::LivoxPointXyzrtlt> pc, pc_no_return;  // returns only / returns and no-return rays
     pc.points.reserve(points_pair.size());
     rclcpp::Time header_timestamp = ros_node_->get_clock()->now();
     auto header_timestamp_sec_nsec = header_timestamp.nanoseconds();
@@ -775,9 +784,12 @@ namespace gazebo
       {
         auto range = ray_shape_->GetRange(pair.first);
         auto intensity = ray_shape_->GetRetro(pair.first);
-        if ((range >= max_range_) || (range <= min_range_))
+        if (range <= min_range_) continue;
+        bool no_return = range >= max_range_;
+        if (no_return)
         {
-          continue;
+          if (!publisher_no_return_) continue;
+          range = max_range_;  // no return: a point at the maximum range along the ray (free space up to it)
         }
 
         auto rotate_info = pair.second;
@@ -796,7 +808,8 @@ namespace gazebo
         pt.line = pair.second.line;
         pt.timestamp = static_cast<double>(1e9 / 200000 * i) + header_timestamp_sec_nsec;
 
-        pc.push_back(std::move(pt));
+        if (publisher_no_return_) pc_no_return.push_back(pt);
+        if (!no_return) pc.push_back(std::move(pt));
       }
     }
 
@@ -804,6 +817,13 @@ namespace gazebo
     scan_point.header.stamp = header_timestamp;
     scan_point.header.frame_id = robot_namespace_ + "/" + lidar_frame_name_;
     publisher_point_cloud2_->publish(scan_point);
+    if (publisher_no_return_)
+    {
+      sensor_msgs::msg::PointCloud2 scan_no_return;
+      pcl::toROSMsg(pc_no_return, scan_no_return);
+      scan_no_return.header = scan_point.header;
+      publisher_no_return_->publish(scan_no_return);
+    }
   }
 
   void LivoxPointsPlugin::PublishLivoxROSDriverCustomMsg(std::vector<std::pair<int, AviaRotateInfo>> &points_pair)
@@ -840,9 +860,11 @@ namespace gazebo
         auto index = (verticalRayCount - verticle_index - 1) * rayCount + horizon_index;
         auto range = ray_shape_->GetRange(pair.first);
         auto intensity = ray_shape_->GetRetro(pair.first);
-        if ((range >= max_range_) || (range <= min_range_))
+        if (range <= min_range_) continue;
+        if (range >= max_range_)
         {
-          continue;
+          if (!no_return_points_) continue;
+          range = max_range_;  // no return: a point at the maximum range along the ray (free space up to it)
         }
 
         auto rotate_info = pair.second;
