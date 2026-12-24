@@ -806,7 +806,7 @@ namespace gazebo
         pt.intensity = static_cast<float>(intensity);
         pt.tag = 0;
         pt.line = pair.second.line;
-        pt.timestamp = static_cast<double>(1e9 / 200000 * i) + header_timestamp_sec_nsec;
+        pt.timestamp = header_timestamp_sec_nsec;  // every ray of a scan is cast at the same instant: spread times would make an odometry that uses them undo a motion that is not in the cloud
 
         if (publisher_no_return_) pc_no_return.push_back(pt);
         if (!no_return) pc.push_back(std::move(pt));
